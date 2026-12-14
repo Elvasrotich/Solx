@@ -6,6 +6,7 @@ from .views import (
     PurchaseRequestListCreateView,
     MatchPurchaseRequestView,
     TradeListView,
+    ConnectionTestView,
 )
 
 urlpatterns = [
@@ -28,5 +29,10 @@ urlpatterns = [
         'trades/',
         TradeListView.as_view(),
         name='trade-list'
+    ),
+    path(
+        'connection-test/',
+        ConnectionTestView.as_view(),
+        name='connection-test'
     ),
 ]

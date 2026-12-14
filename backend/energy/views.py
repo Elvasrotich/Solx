@@ -106,3 +106,11 @@ class TradeListView(generics.ListAPIView):
         return Trade.objects.filter(
             purchase_request__consumer=user
         ).order_by('-created_at')
+
+class ConnectionTestView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        return Response({
+            "message": "SOLX frontend successfully connected to Django backend!"
+        })

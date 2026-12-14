@@ -1,14 +1,20 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import api from './api/axios'
 import './App.css'
 
 function App() {
-  const [listings, setListings] = useState([
-    { id: 1, energy: 15, price: 18, seller: 'Prosumer 01' },
-    { id: 2, energy: 25, price: 20, seller: 'Prosumer 02' },
-    { id: 3, energy: 10, price: 16, seller: 'Prosumer 03' }
-  ])
+  const [connectionStatus, setConnectionStatus] = useState('Checking backend...')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [loginStatus, setLoginStatus] = useState('')
 
+  const [isLoggedIn, setIsLoggedIn] = useState(
+    Boolean(localStorage.getItem('access_token'))
+  )
+  const [userRole, setUserRole] = useState('')
+
+  const [listings, setListings] = useState([])
   const [requests, setRequests] = useState([])
   const [trades, setTrades] = useState([])
 
@@ -19,11 +25,164 @@ function App() {
   const [neededEnergy, setNeededEnergy] = useState('')
   const [maxPrice, setMaxPrice] = useState('')
 
+  const [dataError, setDataError] = useState('')
+  const [activePage, setActivePage] = useState('overview')
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [expandedMenus, setExpandedMenus] = useState({
+    energy: true,
+    marketplace: true
+  })
+
   const retailTariff = 25
   const exportCreditRate = 10
   const mmr = (retailTariff + exportCreditRate) / 2
 
-  function addListing(event) {
+  function toggleMenu(menu) {
+    setExpandedMenus(previous => ({
+      ...previous,
+      [menu]: !previous[menu]
+    }))
+  }
+
+  useEffect(() => {
+    api.get('energy/connection-test/')
+      .then(response => setConnectionStatus(response.data.message))
+      .catch(error => {
+        console.error('Backend connection error:', error)
+        setConnectionStatus('Backend connection failed.')
+      })
+  }, [])
+
+  async function loadListings() {
+    const response = await api.get('energy/listings/')
+
+    setListings(response.data.map(item => ({
+      id: item.id,
+      energy: Number(item.remaining_kwh),
+      price: Number(item.reserve_price),
+      seller: item.prosumer_username,
+      expiry: item.expiry_time
+    })))
+  }
+
+  async function loadRequests() {
+    const response = await api.get('energy/requests/')
+
+    setRequests(response.data.map(item => ({
+      id: item.id,
+      energy: Number(item.quantity_kwh),
+      maxPrice: Number(item.max_price),
+      buyer: item.consumer_username,
+      status: item.status
+    })))
+  }
+
+  async function loadTrades() {
+    const response = await api.get('energy/trades/')
+
+    setTrades(response.data.map(item => ({
+      id: item.id,
+      seller: item.prosumer_username,
+      buyer: item.consumer_username,
+      energy: Number(item.quantity_kwh),
+      price: Number(item.price_per_kwh),
+      total: Number(item.total_amount),
+      status: item.status
+    })))
+  }
+  async function loadUserProfile() {
+  const response = await api.get('users/profile/')
+
+  setUserRole(response.data.role)
+  setUsername(response.data.username)
+}
+
+  async function loadDashboard() {
+    try {
+      setDataError('')
+
+      await Promise.all([
+        loadListings(),
+        loadRequests(),
+        loadTrades()
+      ])
+    } catch (error) {
+      console.error('Dashboard loading error:', error)
+      setDataError('Some dashboard information could not be loaded.')
+    }
+  }
+
+  useEffect(() => {
+  async function initializeDashboard() {
+    if (localStorage.getItem('access_token')) {
+      try {
+        await loadUserProfile()
+        await loadDashboard()
+      } catch (error) {
+        console.error('Profile loading error:', error)
+        setDataError('Could not load your user profile.')
+      }
+    }
+  }
+
+  initializeDashboard()
+}, [])
+  useEffect(() => {
+  async function initializeDashboard() {
+    if (localStorage.getItem('access_token')) {
+      try {
+        await loadUserProfile()
+        await loadDashboard()
+      } catch (error) {
+        console.error('Profile loading error:', error)
+        setDataError('Could not load your user profile.')
+      }
+    }
+  }
+
+  initializeDashboard()
+}, [])
+
+  async function handleLogin(event) {
+    event.preventDefault()
+
+    try {
+      const response = await api.post('users/login/', {
+        username,
+        password
+      })
+
+      localStorage.setItem('access_token', response.data.access)
+      localStorage.setItem('refresh_token', response.data.refresh)
+
+      await loadUserProfile()
+
+setIsLoggedIn(true)
+setLoginStatus('Login successful!')
+setPassword('')
+
+await loadDashboard()
+    } catch (error) {
+      console.error('Login error:', error)
+      setLoginStatus('Login failed. Check your username and password.')
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('access_token')
+    localStorage.removeItem('refresh_token')
+
+    setIsLoggedIn(false)
+    setUserRole('')
+    setUsername('')
+    setListings([])
+    setRequests([])
+    setTrades([])
+    setActivePage('overview')
+    setLoginStatus('You have logged out.')
+  }
+
+  async function addListing(event) {
     event.preventDefault()
 
     if (Number(energy) <= 0 || Number(price) <= 0) {
@@ -36,23 +195,32 @@ function App() {
       return
     }
 
-    setListings([
-      ...listings,
-      {
-        id: Date.now(),
-        energy: Number(energy),
-        price: Number(price),
-        seller: 'You',
-        expiry
-      }
-    ])
+    try {
+      await api.post('energy/listings/', {
+        quantity_kwh: energy,
+        reserve_price: price,
+        expiry_time: new Date(expiry).toISOString()
+      })
 
-    setEnergy('')
-    setPrice('')
-    setExpiry('')
+      await loadListings()
+
+      setEnergy('')
+      setPrice('')
+      setExpiry('')
+
+      alert('Energy listing created successfully!')
+      setActivePage('listings')
+    } catch (error) {
+      console.error('Listing creation error:', error)
+      alert(
+        error.response?.data
+          ? JSON.stringify(error.response.data)
+          : 'Could not create listing.'
+      )
+    }
   }
 
-  function addRequest(event) {
+  async function addRequest(event) {
     event.preventDefault()
 
     if (Number(neededEnergy) <= 0 || Number(maxPrice) <= 0) {
@@ -60,78 +228,50 @@ function App() {
       return
     }
 
-    const newRequest = {
-      id: Date.now(),
-      energy: Number(neededEnergy),
-      maxPrice: Number(maxPrice),
-      buyer: 'You',
-      status: 'Pending'
+    try {
+      await api.post('energy/requests/', {
+        quantity_kwh: neededEnergy,
+        max_price: maxPrice
+      })
+
+      await loadRequests()
+
+      setNeededEnergy('')
+      setMaxPrice('')
+
+      alert('Purchase request submitted successfully!')
+      setActivePage('requests')
+    } catch (error) {
+      console.error('Purchase request error:', error)
+      alert(
+        error.response?.data
+          ? JSON.stringify(error.response.data)
+          : 'Could not submit purchase request.'
+      )
     }
-
-    setRequests([...requests, newRequest])
-
-    setNeededEnergy('')
-    setMaxPrice('')
   }
 
-  function matchEnergy(request) {
-    const listing = listings.find(item =>
-      item.energy > 0 &&
-      (!item.expiry || new Date(item.expiry) > new Date()) &&
-      item.price <= request.maxPrice
-    )
-
-    if (!listing) {
-      alert('No compatible energy listing found.')
-      return
-    }
-
-    if (mmr > request.maxPrice || mmr < listing.price) {
-      alert('The MMR is outside the buyer and seller price limits.')
-      return
-    }
-
-    const matchedEnergy = Math.min(
-      listing.energy,
-      request.energy
-    )
-
-    const trade = {
-      id: Date.now(),
-      seller: listing.seller,
-      buyer: request.buyer,
-      energy: matchedEnergy,
-      price: mmr,
-      total: matchedEnergy * mmr,
-      status: 'Matched - Awaiting Payment'
-    }
-
-    setListings(previous =>
-      previous.map(item =>
-        item.id === listing.id
-          ? { ...item, energy: item.energy - matchedEnergy }
-          : item
+  async function matchEnergy(request) {
+    try {
+      const response = await api.post(
+        `energy/requests/${request.id}/match/`
       )
-    )
 
-    setRequests(previous =>
-      previous.map(item =>
-        item.id === request.id
-          ? {
-              ...item,
-              energy: item.energy - matchedEnergy,
-              status:
-                item.energy - matchedEnergy > 0
-                  ? 'Partially Matched'
-                  : 'Matched'
-            }
-          : item
+      await loadDashboard()
+
+      if (response.data.trades_created > 0) {
+        alert('Energy successfully matched!')
+      } else {
+        alert('No compatible energy listings were found.')
+      }
+    } catch (error) {
+      console.error('Matching error:', error)
+      alert(
+        error.response?.data
+          ? JSON.stringify(error.response.data)
+          : 'Could not match energy.'
       )
-    )
-
-    setTrades(previous => [...previous, trade])
-
-    alert('Energy successfully matched!')
+    }
   }
 
   const totalEnergy = listings.reduce(
@@ -139,177 +279,534 @@ function App() {
     0
   )
 
+  function navigate(page) {
+    setActivePage(page)
+  }
+
+  function renderPage() {
+    switch (activePage) {
+      case 'overview':
+        return (
+          <>
+            <div className="page-heading">
+              <div>
+                <p className="subtitle">PEER-TO-PEER ENERGY TRADING</p>
+                <h2>Dashboard Overview</h2>
+                <p>Welcome to your SOLX energy management dashboard.</p>
+              </div>
+            </div>
+
+            <div className="statistics">
+              <div className="stat-card">
+                <p>Energy Listings</p>
+                <h3>{listings.length}</h3>
+              </div>
+              <div className="stat-card">
+                <p>Available Energy</p>
+                <h3>{totalEnergy.toFixed(2)} kWh</h3>
+              </div>
+              <div className="stat-card">
+                <p>Purchase Requests</p>
+                <h3>{requests.length}</h3>
+              </div>
+              <div className="stat-card">
+                <p>Matched Trades</p>
+                <h3>{trades.length}</h3>
+              </div>
+            </div>
+
+            <div className="content-card">
+              <h3>Recent Trades</h3>
+              {trades.length === 0 ? (
+                <p>No trades available yet.</p>
+              ) : (
+                <div className="table-wrapper">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Trade</th>
+                        <th>Energy</th>
+                        <th>Total Amount</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {trades.slice(0, 5).map(trade => (
+                        <tr key={trade.id}>
+                          <td>#{trade.id}</td>
+                          <td>{trade.energy} kWh</td>
+                          <td>KSh {trade.total.toFixed(2)}</td>
+                          <td>{trade.status.replaceAll('_', ' ')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="content-card">
+              <h3>Backend Connection</h3>
+              <p>{connectionStatus}</p>
+            </div>
+          </>
+        )
+
+      case 'listings':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>Energy Listings</h2>
+              <p>Browse available surplus solar energy.</p>
+            </div>
+
+            <div className="content-card">
+              <div className="section-heading">
+                <h3>Available Energy</h3>
+                <button onClick={() => navigate('sell')}>
+                  Create Listing
+                </button>
+              </div>
+
+              <div className="table-wrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Seller</th>
+                      <th>Available Energy</th>
+                      <th>Price per kWh</th>
+                      <th>Expiry</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {listings.filter(item => item.energy > 0).map(item => (
+                      <tr key={item.id}>
+                        <td>{item.seller}</td>
+                        <td>{item.energy} kWh</td>
+                        <td>KSh {item.price.toFixed(2)}</td>
+                        <td>{new Date(item.expiry).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {listings.length === 0 && <p>No listings available.</p>}
+            </div>
+          </>
+        )
+
+      case 'sell':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>Sell Surplus Energy</h2>
+              <p>Publish your available solar energy for other users.</p>
+            </div>
+
+            <div className="content-card form-card">
+              <h3>Create Energy Listing</h3>
+              <form onSubmit={addListing}>
+                <label>Energy Quantity (kWh)</label>
+                <input
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={energy}
+                  onChange={event => setEnergy(event.target.value)}
+                  required
+                />
+
+                <label>Reserve Price (KSh per kWh)</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={price}
+                  onChange={event => setPrice(event.target.value)}
+                  required
+                />
+
+                <label>Listing Expiry</label>
+                <input
+                  type="datetime-local"
+                  value={expiry}
+                  onChange={event => setExpiry(event.target.value)}
+                  required
+                />
+
+                <button type="submit">Publish Listing</button>
+              </form>
+            </div>
+          </>
+        )
+
+      case 'marketplace':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>Marketplace</h2>
+              <p>Explore surplus energy available from prosumers.</p>
+            </div>
+
+            <div className="listing-grid">
+              {listings.filter(item => item.energy > 0).map(item => (
+                <div className="listing-card" key={item.id}>
+                  <h3>{item.seller}</h3>
+                  <p>Available Energy</p>
+                  <h2>{item.energy} kWh</h2>
+                  <p>Price: KSh {item.price.toFixed(2)}/kWh</p>
+                  <button onClick={() => navigate('buy')}>
+                    Request Energy
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {listings.length === 0 && (
+              <div className="content-card">
+                <p>No energy listings are available currently.</p>
+              </div>
+            )}
+          </>
+        )
+
+      case 'buy':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>Buy Energy</h2>
+              <p>Submit a request for the energy you need.</p>
+            </div>
+
+            <div className="content-card form-card">
+              <h3>Purchase Request</h3>
+              <form onSubmit={addRequest}>
+                <label>Energy Required (kWh)</label>
+                <input
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={neededEnergy}
+                  onChange={event => setNeededEnergy(event.target.value)}
+                  required
+                />
+
+                <label>Maximum Price (KSh per kWh)</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={maxPrice}
+                  onChange={event => setMaxPrice(event.target.value)}
+                  required
+                />
+
+                <button type="submit">Submit Request</button>
+              </form>
+            </div>
+          </>
+        )
+
+      case 'requests':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>Purchase Requests</h2>
+              <p>Review and manage submitted energy requests.</p>
+            </div>
+
+            <div className="content-card">
+              <div className="table-wrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Buyer</th>
+                      <th>Requested Energy</th>
+                      <th>Maximum Price</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {requests.map(request => (
+                      <tr key={request.id}>
+                        <td>{request.buyer}</td>
+                        <td>{request.energy} kWh</td>
+                        <td>KSh {request.maxPrice.toFixed(2)}</td>
+                        <td>{request.status.replaceAll('_', ' ')}</td>
+                        <td>
+                          {request.status !== 'FULFILLED' &&
+                           request.status !== 'CANCELLED' && (
+                            <button onClick={() => matchEnergy(request)}>
+                              Match Energy
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {requests.length === 0 && <p>No purchase requests found.</p>}
+            </div>
+          </>
+        )
+
+      case 'trades':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>Trade History</h2>
+              <p>View your energy trading transactions.</p>
+            </div>
+
+            <div className="content-card">
+              <div className="table-wrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Trade ID</th>
+                      <th>Seller</th>
+                      <th>Buyer</th>
+                      <th>Energy</th>
+                      <th>Price/kWh</th>
+                      <th>Total</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trades.map(trade => (
+                      <tr key={trade.id}>
+                        <td>#{trade.id}</td>
+                        <td>{trade.seller}</td>
+                        <td>{trade.buyer}</td>
+                        <td>{trade.energy} kWh</td>
+                        <td>KSh {trade.price.toFixed(2)}</td>
+                        <td>KSh {trade.total.toFixed(2)}</td>
+                        <td>{trade.status.replaceAll('_', ' ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {trades.length === 0 && <p>No trades found.</p>}
+            </div>
+          </>
+        )
+
+      case 'pricing':
+        return (
+          <>
+            <div className="page-heading">
+              <h2>MMR Pricing</h2>
+              <p>Market Matching Rate calculation and tariff information.</p>
+            </div>
+
+            <div className="statistics">
+              <div className="stat-card">
+                <p>Retail Tariff</p>
+                <h3>KSh {retailTariff}</h3>
+              </div>
+              <div className="stat-card">
+                <p>Export Credit Rate</p>
+                <h3>KSh {exportCreditRate}</h3>
+              </div>
+              <div className="stat-card">
+                <p>Market Matching Rate</p>
+                <h3>KSh {mmr.toFixed(2)}</h3>
+              </div>
+            </div>
+
+            <div className="content-card">
+              <h3>MMR Formula</h3>
+              <p>
+                MMR = (Retail Tariff + Export Credit Rate) / 2
+              </p>
+              <p>
+                MMR = ({retailTariff} + {exportCreditRate}) / 2
+              </p>
+              <h3>Current MMR: KSh {mmr.toFixed(2)}/kWh</h3>
+            </div>
+          </>
+        )
+
+      default:
+        return <h2>Page not found</h2>
+    }
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <div className="login-page">
+        <div className="login-card">
+          <h1>SOLX</h1>
+          <p>Peer-to-Peer Solar Energy Trading</p>
+          <h2>Sign in to your account</h2>
+
+          <form onSubmit={handleLogin}>
+            <label>Username</label>
+            <input
+              type="text"
+              value={username}
+              onChange={event => setUsername(event.target.value)}
+              required
+            />
+
+            <label>Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              required
+            />
+
+            <button type="submit">Login</button>
+          </form>
+
+          <p>{loginStatus}</p>
+          <p className="connection-status">{connectionStatus}</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="app">
+    <div className={`app ${sidebarOpen ? '' : 'sidebar-collapsed'}`}>
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <h2>SOLX</h2>
+          <span>Energy Trading</span>
+        </div>
 
-      <header className="navbar">
-        <h1>SOLX</h1>
-        <nav>
-          <a href="#dashboard">Dashboard</a>
-          <a href="#marketplace">Marketplace</a>
-          <a href="#create-listing">Sell Energy</a>
-          <a href="#purchase">Buy Energy</a>
-          <a href="#requests">Requests</a>
-          <a href="#trades">Trades</a>
-        </nav>
-      </header>
+        
+<nav className="sidebar-navigation">
+  <p className="menu-label">MAIN MENU</p>
 
-      <main id="dashboard">
+  <button
+    className={activePage === 'overview' ? 'active' : ''}
+    onClick={() => navigate('overview')}
+  >
+    Overview
+  </button>
 
-        <section className="welcome">
-          <div>
-            <p className="subtitle">PEER-TO-PEER ENERGY TRADING</p>
-            <h2>Share Energy. Save Money.</h2>
-            <p>Connecting solar energy producers with consumers.</p>
+  {userRole === 'PROSUMER' && (
+    <>
+      <button
+        className="menu-parent"
+        onClick={() => toggleMenu('energy')}
+      >
+        Energy Management
+        <span>{expandedMenus.energy ? '−' : '+'}</span>
+      </button>
+
+      {expandedMenus.energy && (
+        <div className="submenu">
+          <button
+            className={activePage === 'listings' ? 'active' : ''}
+            onClick={() => navigate('listings')}
+          >
+            My Listings
+          </button>
+
+          <button
+            className={activePage === 'sell' ? 'active' : ''}
+            onClick={() => navigate('sell')}
+          >
+            Sell Energy
+          </button>
+        </div>
+      )}
+    </>
+  )}
+
+  {userRole === 'CONSUMER' && (
+    <>
+      <button
+        className="menu-parent"
+        onClick={() => toggleMenu('marketplace')}
+      >
+        Marketplace
+        <span>{expandedMenus.marketplace ? '−' : '+'}</span>
+      </button>
+
+      {expandedMenus.marketplace && (
+        <div className="submenu">
+          <button
+            className={activePage === 'marketplace' ? 'active' : ''}
+            onClick={() => navigate('marketplace')}
+          >
+            Browse Energy
+          </button>
+
+          <button
+            className={activePage === 'buy' ? 'active' : ''}
+            onClick={() => navigate('buy')}
+          >
+            Buy Energy
+          </button>
+
+          <button
+            className={activePage === 'requests' ? 'active' : ''}
+            onClick={() => navigate('requests')}
+          >
+            Purchase Requests
+          </button>
+        </div>
+      )}
+    </>
+  )}
+
+  <p className="menu-label">TRANSACTIONS</p>
+
+  <button
+    className={activePage === 'trades' ? 'active' : ''}
+    onClick={() => navigate('trades')}
+  >
+    Trade History
+  </button>
+
+  <button
+    className={activePage === 'pricing' ? 'active' : ''}
+    onClick={() => navigate('pricing')}
+  >
+    MMR Pricing
+  </button>
+</nav>
+
+
+        <div className="sidebar-footer">
+          <p>Backend</p>
+          <span>{connectionStatus}</span>
+        </div>
+      </aside>
+
+      <div className="main-area">
+        <header className="topbar">
+          <button
+            className="sidebar-toggle"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+          >
+            {sidebarOpen ? 'Close Menu' : 'Open Menu'}
+          </button>
+
+          <div className="topbar-account">
+            <span>{username || 'SOLX User'}</span>
+            <button onClick={handleLogout}>Logout</button>
           </div>
-        </section>
+        </header>
 
-        <section className="statistics">
-          <div className="stat-card">
-            <h3>{listings.length}</h3>
-            <p>Energy Listings</p>
-          </div>
-
-          <div className="stat-card">
-            <h3>{totalEnergy} kWh</h3>
-            <p>Energy Available</p>
-          </div>
-
-          <div className="stat-card">
-            <h3>{trades.length}</h3>
-            <p>Matched Trades</p>
-          </div>
-        </section>
-
-        <section className="create-listing" id="create-listing">
-          <h2>Sell Surplus Energy</h2>
-
-          <form onSubmit={addListing}>
-            <label>Energy Quantity (kWh)</label>
-            <input
-              type="number"
-              min="0.1"
-              step="0.1"
-              value={energy}
-              onChange={e => setEnergy(e.target.value)}
-              required
-            />
-
-            <label>Reserve Price (KSh per kWh)</label>
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              value={price}
-              onChange={e => setPrice(e.target.value)}
-              required
-            />
-
-            <label>Expiry</label>
-            <input
-              type="datetime-local"
-              value={expiry}
-              onChange={e => setExpiry(e.target.value)}
-              required
-            />
-
-            <button type="submit">Publish Listing</button>
-          </form>
-        </section>
-
-        <section className="marketplace" id="marketplace">
-          <h2>Available Energy</h2>
-
-          <div className="listings">
-            {listings.filter(item => item.energy > 0).map(item => (
-              <div className="listing-card" key={item.id}>
-                <h3>{item.seller}</h3>
-                <p>Available: {item.energy} kWh</p>
-                <p>Price: KSh {item.price}/kWh</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="create-listing" id="purchase">
-          <h2>Buy Energy</h2>
-
-          <form onSubmit={addRequest}>
-            <label>Energy Required (kWh)</label>
-            <input
-              type="number"
-              min="0.1"
-              step="0.1"
-              value={neededEnergy}
-              onChange={e => setNeededEnergy(e.target.value)}
-              required
-            />
-
-            <label>Maximum Price (KSh per kWh)</label>
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              value={maxPrice}
-              onChange={e => setMaxPrice(e.target.value)}
-              required
-            />
-
-            <button type="submit">Submit Request</button>
-          </form>
-        </section>
-
-        <section className="marketplace" id="requests">
-          <h2>Purchase Requests</h2>
-
-          <div className="listings">
-            {requests.map(request => (
-              <div className="listing-card" key={request.id}>
-                <h3>{request.buyer}</h3>
-                <p>Remaining: {request.energy} kWh</p>
-                <p>Maximum Price: KSh {request.maxPrice}/kWh</p>
-                <p>Status: {request.status}</p>
-
-                {request.energy > 0 &&
-                  request.status !== 'Matched' && (
-                    <button onClick={() => matchEnergy(request)}>
-                      Match Energy
-                    </button>
-                  )}
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="create-listing">
-          <h2>MMR Pricing</h2>
-          <p>Retail Tariff: KSh {retailTariff}/kWh</p>
-          <p>Export Credit Rate: KSh {exportCreditRate}/kWh</p>
-          <h3>Current MMR: KSh {mmr}/kWh</h3>
-        </section>
-
-        <section className="marketplace" id="trades">
-          <h2>Matched Trades</h2>
-
-          <div className="listings">
-            {trades.map(trade => (
-              <div className="listing-card" key={trade.id}>
-                <h3>Trade #{trade.id}</h3>
-                <p>Seller: {trade.seller}</p>
-                <p>Buyer: {trade.buyer}</p>
-                <p>Energy: {trade.energy} kWh</p>
-                <p>Price: KSh {trade.price}/kWh</p>
-                <p>Total: KSh {trade.total}</p>
-                <p>Status: {trade.status}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-      </main>
+        <main className="main-content">
+          {dataError && (
+            <div className="error-message">{dataError}</div>
+          )}
+          {renderPage()}
+        </main>
+      </div>
     </div>
   )
 }
 
 export default App
-
