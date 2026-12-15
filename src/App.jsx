@@ -12,11 +12,13 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(
     Boolean(localStorage.getItem('access_token'))
   )
+
   const [userRole, setUserRole] = useState('')
 
   const [listings, setListings] = useState([])
   const [requests, setRequests] = useState([])
   const [trades, setTrades] = useState([])
+  const [dashboardStats, setDashboardStats] = useState(null)
 
   const [energy, setEnergy] = useState('')
   const [price, setPrice] = useState('')
@@ -28,6 +30,7 @@ function App() {
   const [dataError, setDataError] = useState('')
   const [activePage, setActivePage] = useState('overview')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+
   const [expandedMenus, setExpandedMenus] = useState({
     energy: true,
     marketplace: true
@@ -46,7 +49,9 @@ function App() {
 
   useEffect(() => {
     api.get('energy/connection-test/')
-      .then(response => setConnectionStatus(response.data.message))
+      .then(response => {
+        setConnectionStatus(response.data.message)
+      })
       .catch(error => {
         console.error('Backend connection error:', error)
         setConnectionStatus('Backend connection failed.')
@@ -90,12 +95,18 @@ function App() {
       status: item.status
     })))
   }
-  async function loadUserProfile() {
-  const response = await api.get('users/profile/')
 
-  setUserRole(response.data.role)
-  setUsername(response.data.username)
-}
+  async function loadDashboardStats() {
+    const response = await api.get('energy/dashboard-stats/')
+    setDashboardStats(response.data)
+  }
+
+  async function loadUserProfile() {
+    const response = await api.get('users/profile/')
+
+    setUserRole(response.data.role)
+    setUsername(response.data.username)
+  }
 
   async function loadDashboard() {
     try {
@@ -104,7 +115,8 @@ function App() {
       await Promise.all([
         loadListings(),
         loadRequests(),
-        loadTrades()
+        loadTrades(),
+        loadDashboardStats()
       ])
     } catch (error) {
       console.error('Dashboard loading error:', error)
@@ -113,35 +125,20 @@ function App() {
   }
 
   useEffect(() => {
-  async function initializeDashboard() {
-    if (localStorage.getItem('access_token')) {
-      try {
-        await loadUserProfile()
-        await loadDashboard()
-      } catch (error) {
-        console.error('Profile loading error:', error)
-        setDataError('Could not load your user profile.')
+    async function initializeDashboard() {
+      if (localStorage.getItem('access_token')) {
+        try {
+          await loadUserProfile()
+          await loadDashboard()
+        } catch (error) {
+          console.error('Profile loading error:', error)
+          setDataError('Could not load your user profile.')
+        }
       }
     }
-  }
 
-  initializeDashboard()
-}, [])
-  useEffect(() => {
-  async function initializeDashboard() {
-    if (localStorage.getItem('access_token')) {
-      try {
-        await loadUserProfile()
-        await loadDashboard()
-      } catch (error) {
-        console.error('Profile loading error:', error)
-        setDataError('Could not load your user profile.')
-      }
-    }
-  }
-
-  initializeDashboard()
-}, [])
+    initializeDashboard()
+  }, [])
 
   async function handleLogin(event) {
     event.preventDefault()
@@ -157,11 +154,11 @@ function App() {
 
       await loadUserProfile()
 
-setIsLoggedIn(true)
-setLoginStatus('Login successful!')
-setPassword('')
+      setIsLoggedIn(true)
+      setLoginStatus('Login successful!')
+      setPassword('')
 
-await loadDashboard()
+      await loadDashboard()
     } catch (error) {
       console.error('Login error:', error)
       setLoginStatus('Login failed. Check your username and password.')
@@ -178,6 +175,7 @@ await loadDashboard()
     setListings([])
     setRequests([])
     setTrades([])
+    setDashboardStats(null)
     setActivePage('overview')
     setLoginStatus('You have logged out.')
   }
@@ -202,7 +200,7 @@ await loadDashboard()
         expiry_time: new Date(expiry).toISOString()
       })
 
-      await loadListings()
+      await loadDashboard()
 
       setEnergy('')
       setPrice('')
@@ -234,7 +232,7 @@ await loadDashboard()
         max_price: maxPrice
       })
 
-      await loadRequests()
+      await loadDashboard()
 
       setNeededEnergy('')
       setMaxPrice('')
@@ -274,11 +272,6 @@ await loadDashboard()
     }
   }
 
-  const totalEnergy = listings.reduce(
-    (total, item) => total + item.energy,
-    0
-  )
-
   function navigate(page) {
     setActivePage(page)
   }
@@ -296,27 +289,73 @@ await loadDashboard()
               </div>
             </div>
 
-            <div className="statistics">
-              <div className="stat-card">
-                <p>Energy Listings</p>
-                <h3>{listings.length}</h3>
+            {dashboardStats && userRole === 'PROSUMER' && (
+              <div className="statistics">
+                <div className="stat-card">
+                  <p>Total Listings</p>
+                  <h3>{dashboardStats.total_listings}</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Total Energy Listed</p>
+                  <h3>{Number(dashboardStats.total_energy_listed).toFixed(2)} kWh</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Available Energy</p>
+                  <h3>{Number(dashboardStats.available_energy).toFixed(2)} kWh</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Completed Sales</p>
+                  <h3>{dashboardStats.total_sales}</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Total Sales Value</p>
+                  <h3>KSh {Number(dashboardStats.total_sales_value).toFixed(2)}</h3>
+                </div>
               </div>
-              <div className="stat-card">
-                <p>Available Energy</p>
-                <h3>{totalEnergy.toFixed(2)} kWh</h3>
+            )}
+
+            {dashboardStats && userRole === 'CONSUMER' && (
+              <div className="statistics">
+                <div className="stat-card">
+                  <p>Total Requests</p>
+                  <h3>{dashboardStats.total_requests}</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Pending Requests</p>
+                  <h3>{dashboardStats.pending_requests}</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Completed Purchases</p>
+                  <h3>{dashboardStats.total_purchases}</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Energy Purchased</p>
+                  <h3>{Number(dashboardStats.total_energy_purchased).toFixed(2)} kWh</h3>
+                </div>
+
+                <div className="stat-card">
+                  <p>Total Purchase Value</p>
+                  <h3>KSh {Number(dashboardStats.total_purchase_value).toFixed(2)}</h3>
+                </div>
               </div>
-              <div className="stat-card">
-                <p>Purchase Requests</p>
-                <h3>{requests.length}</h3>
+            )}
+
+            {!dashboardStats && (
+              <div className="content-card">
+                <p>Loading dashboard statistics...</p>
               </div>
-              <div className="stat-card">
-                <p>Matched Trades</p>
-                <h3>{trades.length}</h3>
-              </div>
-            </div>
+            )}
 
             <div className="content-card">
               <h3>Recent Trades</h3>
+
               {trades.length === 0 ? (
                 <p>No trades available yet.</p>
               ) : (
@@ -330,6 +369,7 @@ await loadDashboard()
                         <th>Status</th>
                       </tr>
                     </thead>
+
                     <tbody>
                       {trades.slice(0, 5).map(trade => (
                         <tr key={trade.id}>
@@ -378,6 +418,7 @@ await loadDashboard()
                       <th>Expiry</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {listings.filter(item => item.energy > 0).map(item => (
                       <tr key={item.id}>
@@ -406,6 +447,7 @@ await loadDashboard()
 
             <div className="content-card form-card">
               <h3>Create Energy Listing</h3>
+
               <form onSubmit={addListing}>
                 <label>Energy Quantity (kWh)</label>
                 <input
@@ -456,6 +498,7 @@ await loadDashboard()
                   <p>Available Energy</p>
                   <h2>{item.energy} kWh</h2>
                   <p>Price: KSh {item.price.toFixed(2)}/kWh</p>
+
                   <button onClick={() => navigate('buy')}>
                     Request Energy
                   </button>
@@ -481,6 +524,7 @@ await loadDashboard()
 
             <div className="content-card form-card">
               <h3>Purchase Request</h3>
+
               <form onSubmit={addRequest}>
                 <label>Energy Required (kWh)</label>
                 <input
@@ -528,6 +572,7 @@ await loadDashboard()
                       <th>Action</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {requests.map(request => (
                       <tr key={request.id}>
@@ -576,6 +621,7 @@ await loadDashboard()
                       <th>Status</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {trades.map(trade => (
                       <tr key={trade.id}>
@@ -610,10 +656,12 @@ await loadDashboard()
                 <p>Retail Tariff</p>
                 <h3>KSh {retailTariff}</h3>
               </div>
+
               <div className="stat-card">
                 <p>Export Credit Rate</p>
                 <h3>KSh {exportCreditRate}</h3>
               </div>
+
               <div className="stat-card">
                 <p>Market Matching Rate</p>
                 <h3>KSh {mmr.toFixed(2)}</h3>
@@ -681,101 +729,99 @@ await loadDashboard()
           <span>Energy Trading</span>
         </div>
 
-        
-<nav className="sidebar-navigation">
-  <p className="menu-label">MAIN MENU</p>
+        <nav className="sidebar-navigation">
+          <p className="menu-label">MAIN MENU</p>
 
-  <button
-    className={activePage === 'overview' ? 'active' : ''}
-    onClick={() => navigate('overview')}
-  >
-    Overview
-  </button>
-
-  {userRole === 'PROSUMER' && (
-    <>
-      <button
-        className="menu-parent"
-        onClick={() => toggleMenu('energy')}
-      >
-        Energy Management
-        <span>{expandedMenus.energy ? '−' : '+'}</span>
-      </button>
-
-      {expandedMenus.energy && (
-        <div className="submenu">
           <button
-            className={activePage === 'listings' ? 'active' : ''}
-            onClick={() => navigate('listings')}
+            className={activePage === 'overview' ? 'active' : ''}
+            onClick={() => navigate('overview')}
           >
-            My Listings
+            Overview
+          </button>
+
+          {userRole === 'PROSUMER' && (
+            <>
+              <button
+                className="menu-parent"
+                onClick={() => toggleMenu('energy')}
+              >
+                Energy Management
+                <span>{expandedMenus.energy ? '−' : '+'}</span>
+              </button>
+
+              {expandedMenus.energy && (
+                <div className="submenu">
+                  <button
+                    className={activePage === 'listings' ? 'active' : ''}
+                    onClick={() => navigate('listings')}
+                  >
+                    My Listings
+                  </button>
+
+                  <button
+                    className={activePage === 'sell' ? 'active' : ''}
+                    onClick={() => navigate('sell')}
+                  >
+                    Sell Energy
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {userRole === 'CONSUMER' && (
+            <>
+              <button
+                className="menu-parent"
+                onClick={() => toggleMenu('marketplace')}
+              >
+                Marketplace
+                <span>{expandedMenus.marketplace ? '−' : '+'}</span>
+              </button>
+
+              {expandedMenus.marketplace && (
+                <div className="submenu">
+                  <button
+                    className={activePage === 'marketplace' ? 'active' : ''}
+                    onClick={() => navigate('marketplace')}
+                  >
+                    Browse Energy
+                  </button>
+
+                  <button
+                    className={activePage === 'buy' ? 'active' : ''}
+                    onClick={() => navigate('buy')}
+                  >
+                    Buy Energy
+                  </button>
+
+                  <button
+                    className={activePage === 'requests' ? 'active' : ''}
+                    onClick={() => navigate('requests')}
+                  >
+                    Purchase Requests
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          <p className="menu-label">TRANSACTIONS</p>
+
+          <button
+            className={activePage === 'trades' ? 'active' : ''}
+            onClick={() => navigate('trades')}
+          >
+            Trade History
           </button>
 
           <button
-            className={activePage === 'sell' ? 'active' : ''}
-            onClick={() => navigate('sell')}
+            className={activePage === 'pricing' ? 'active' : ''}
+            onClick={() => navigate('pricing')}
           >
-            Sell Energy
+            MMR Pricing
           </button>
-        </div>
-      )}
-    </>
-  )}
-
-  {userRole === 'CONSUMER' && (
-    <>
-      <button
-        className="menu-parent"
-        onClick={() => toggleMenu('marketplace')}
-      >
-        Marketplace
-        <span>{expandedMenus.marketplace ? '−' : '+'}</span>
-      </button>
-
-      {expandedMenus.marketplace && (
-        <div className="submenu">
-          <button
-            className={activePage === 'marketplace' ? 'active' : ''}
-            onClick={() => navigate('marketplace')}
-          >
-            Browse Energy
-          </button>
-
-          <button
-            className={activePage === 'buy' ? 'active' : ''}
-            onClick={() => navigate('buy')}
-          >
-            Buy Energy
-          </button>
-
-          <button
-            className={activePage === 'requests' ? 'active' : ''}
-            onClick={() => navigate('requests')}
-          >
-            Purchase Requests
-          </button>
-        </div>
-      )}
-    </>
-  )}
-
-  <p className="menu-label">TRANSACTIONS</p>
-
-  <button
-    className={activePage === 'trades' ? 'active' : ''}
-    onClick={() => navigate('trades')}
-  >
-    Trade History
-  </button>
-
-  <button
-    className={activePage === 'pricing' ? 'active' : ''}
-    onClick={() => navigate('pricing')}
-  >
-    MMR Pricing
-  </button>
-</nav>
-
+        </nav>
 
         <div className="sidebar-footer">
           <p>Backend</p>
@@ -802,6 +848,7 @@ await loadDashboard()
           {dataError && (
             <div className="error-message">{dataError}</div>
           )}
+
           {renderPage()}
         </main>
       </div>

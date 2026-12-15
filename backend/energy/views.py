@@ -5,6 +5,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from django.db.models import Sum, Count
 
 from .models import EnergyListing, PurchaseRequest, Trade
 from .serializers import (
@@ -96,6 +97,7 @@ class MatchPurchaseRequestView(APIView):
         )
 
 
+
 class TradeListView(generics.ListAPIView):
     serializer_class = TradeSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -103,9 +105,18 @@ class TradeListView(generics.ListAPIView):
     def get_queryset(self):
         user = self.request.user
 
-        return Trade.objects.filter(
-            purchase_request__consumer=user
-        ).order_by('-created_at')
+        if user.role == 'PROSUMER':
+            return Trade.objects.filter(
+                listing__prosumer=user
+            ).order_by('-created_at')
+
+        elif user.role == 'CONSUMER':
+            return Trade.objects.filter(
+                purchase_request__consumer=user
+            ).order_by('-created_at')
+
+        return Trade.objects.none()
+
 
 class ConnectionTestView(APIView):
     permission_classes = [permissions.AllowAny]
@@ -114,3 +125,65 @@ class ConnectionTestView(APIView):
         return Response({
             "message": "SOLX frontend successfully connected to Django backend!"
         })
+
+class DashboardStatsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+
+        if user.role == 'PROSUMER':
+            listings = EnergyListing.objects.filter(prosumer=user)
+
+            trades = Trade.objects.filter(
+                listing__prosumer=user
+            )
+
+            completed_trades = trades.filter(status='COMPLETED')
+
+            stats = {
+                'role': 'PROSUMER',
+                'total_listings': listings.count(),
+                'total_energy_listed': listings.aggregate(
+                    total=Sum('quantity_kwh')
+                )['total'] or 0,
+                'available_energy': listings.aggregate(
+                    total=Sum('remaining_kwh')
+                )['total'] or 0,
+                'total_sales': completed_trades.count(),
+                'total_sales_value': completed_trades.aggregate(
+                    total=Sum('total_amount')
+                )['total'] or 0,
+            }
+
+        elif user.role == 'CONSUMER':
+            requests = PurchaseRequest.objects.filter(consumer=user)
+
+            trades = Trade.objects.filter(
+                purchase_request__consumer=user
+            )
+
+            completed_trades = trades.filter(status='COMPLETED')
+
+            stats = {
+                'role': 'CONSUMER',
+                'total_requests': requests.count(),
+                'pending_requests': requests.filter(
+                    status='PENDING'
+                ).count(),
+                'total_purchases': completed_trades.count(),
+                'total_energy_purchased': completed_trades.aggregate(
+                    total=Sum('quantity_kwh')
+                )['total'] or 0,
+                'total_purchase_value': completed_trades.aggregate(
+                    total=Sum('total_amount')
+                )['total'] or 0,
+            }
+
+        else:
+            return Response(
+                {'error': 'Unsupported user role'},
+                status=403
+            )
+
+        return Response(stats)
