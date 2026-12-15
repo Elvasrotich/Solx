@@ -1,17 +1,22 @@
 
+import uuid
+
+from django.conf import settings
 from django.utils import timezone
+from django.db import transaction
+from django.db.models import Sum
 
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from django.db.models import Sum, Count
 
-from .models import EnergyListing, PurchaseRequest, Trade
+from .models import EnergyListing, PurchaseRequest, Trade, Payment
 from .serializers import (
     EnergyListingSerializer,
     PurchaseRequestSerializer,
     TradeSerializer,
+    PaymentSerializer,
 )
 from .matching import match_purchase_request
 
@@ -97,7 +102,6 @@ class MatchPurchaseRequestView(APIView):
         )
 
 
-
 class TradeListView(generics.ListAPIView):
     serializer_class = TradeSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -118,6 +122,158 @@ class TradeListView(generics.ListAPIView):
         return Trade.objects.none()
 
 
+class PaymentInitiateView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, trade_id):
+        user = request.user
+
+        if user.role != 'CONSUMER':
+            raise PermissionDenied(
+                "Only consumers can initiate payments."
+            )
+
+        try:
+            trade = Trade.objects.select_for_update().select_related(
+                'listing',
+                'purchase_request'
+            ).get(
+                id=trade_id,
+                purchase_request__consumer=user
+            )
+        except Trade.DoesNotExist:
+            return Response(
+                {"error": "Trade not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if trade.status not in ['MATCHED', 'AWAITING_PAYMENT']:
+            return Response(
+                {"error": "This trade is not awaiting payment."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        existing_payment = Payment.objects.filter(
+            trade=trade,
+            status__in=['PENDING', 'SUCCESSFUL']
+        ).first()
+
+        if existing_payment:
+            return Response(
+                {
+                    "message": "A pending or successful payment already exists.",
+                    "payment": PaymentSerializer(existing_payment).data
+                },
+                status=status.HTTP_200_OK
+            )
+
+        payment_method = request.data.get(
+            'payment_method',
+            'SIMULATED'
+        )
+
+        if payment_method not in ['SIMULATED', 'MPESA']:
+            return Response(
+                {"error": "Invalid payment method."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        payment = Payment.objects.create(
+            trade=trade,
+            payer=user,
+            recipient=trade.listing.prosumer,
+            amount=trade.total_amount,
+            payment_method=payment_method,
+            status='PENDING'
+        )
+
+        return Response(
+            {
+                "message": "Payment initiated successfully.",
+                "payment": PaymentSerializer(payment).data
+            },
+            status=status.HTTP_201_CREATED
+        )
+
+
+class SimulatedPaymentConfirmView(APIView):
+    permission_classes = [permissions.IsAdminUser]
+
+    @transaction.atomic
+    def post(self, request, payment_id):
+
+        # Only allow simulation during development.
+        if not settings.DEBUG:
+            return Response(
+                {"error": "Payment simulation is disabled."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        try:
+            payment = Payment.objects.select_for_update().select_related(
+                'trade__listing',
+                'trade__purchase_request'
+            ).get(id=payment_id)
+
+        except Payment.DoesNotExist:
+            return Response(
+                {"error": "Payment not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if payment.payment_method != 'SIMULATED':
+            return Response(
+                {"error": "Only simulated payments can be confirmed here."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if payment.status != 'PENDING':
+            return Response(
+                {"error": "This payment is not pending."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        trade = Trade.objects.select_for_update().get(
+            id=payment.trade_id
+        )
+
+        if trade.status not in ['MATCHED', 'AWAITING_PAYMENT']:
+            return Response(
+                {"error": "This trade cannot receive payment."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Verify payment details against the original trade.
+        if (
+            payment.payer_id != trade.purchase_request.consumer_id
+            or payment.recipient_id != trade.listing.prosumer_id
+            or payment.amount != trade.total_amount
+        ):
+            return Response(
+                {"error": "Payment details do not match the trade."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        payment.status = 'SUCCESSFUL'
+        payment.transaction_reference = (
+            f"SIM-{payment.id}-{uuid.uuid4().hex[:12].upper()}"
+        )
+        payment.save()
+
+        trade.status = 'PAID'
+        trade.save(update_fields=['status'])
+
+        return Response(
+            {
+                "message": "Simulated payment confirmed successfully.",
+                "payment": PaymentSerializer(payment).data,
+                "trade_status": trade.status
+            },
+            status=status.HTTP_200_OK
+        )
+
+
 class ConnectionTestView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -125,6 +281,7 @@ class ConnectionTestView(APIView):
         return Response({
             "message": "SOLX frontend successfully connected to Django backend!"
         })
+
 
 class DashboardStatsView(APIView):
     permission_classes = [permissions.IsAuthenticated]

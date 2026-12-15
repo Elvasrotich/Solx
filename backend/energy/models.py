@@ -45,6 +45,8 @@ class EnergyListing(models.Model):
 
     def __str__(self):
         return f"{self.prosumer.username} - {self.quantity_kwh} kWh"
+
+
 class PurchaseRequest(models.Model):
     STATUS_CHOICES = [
         ('PENDING', 'Pending'),
@@ -79,6 +81,7 @@ class PurchaseRequest(models.Model):
 
     def __str__(self):
         return f"{self.consumer.username} - {self.quantity_kwh} kWh"
+
 
 class Trade(models.Model):
     STATUS_CHOICES = [
@@ -127,6 +130,7 @@ class Trade(models.Model):
     def __str__(self):
         return f"Trade #{self.id} - {self.quantity_kwh} kWh"
 
+
 class Payment(models.Model):
     STATUS_CHOICES = [
         ('PENDING', 'Pending'),
@@ -144,6 +148,18 @@ class Payment(models.Model):
         Trade,
         on_delete=models.PROTECT,
         related_name='payments'
+    )
+
+    payer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='payments_made'
+    )
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='payments_received'
     )
 
     amount = models.DecimalField(

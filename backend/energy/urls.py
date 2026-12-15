@@ -2,12 +2,14 @@
 from django.urls import path
 
 from .views import (
-    EnergyListingListCreateView,
+   EnergyListingListCreateView,
     PurchaseRequestListCreateView,
     MatchPurchaseRequestView,
     TradeListView,
+    PaymentInitiateView,
+    SimulatedPaymentConfirmView,
     ConnectionTestView,
-    DashboardStatsView,
+    DashboardStatsView,  
 )
 
 urlpatterns = [
@@ -32,10 +34,21 @@ urlpatterns = [
         name='trade-list'
     ),
     path(
-    'dashboard-stats/',
-    DashboardStatsView.as_view(),
-    name='dashboard-stats'
+        'payments/<int:trade_id>/',
+        PaymentInitiateView.as_view(),
+        name='payment-initiate'
+    ),
+    path(
+    'payments/<int:payment_id>/confirm/',
+    SimulatedPaymentConfirmView.as_view(),
+    name='simulated-payment-confirm'
 ),
+
+    path(
+        'dashboard-stats/',
+        DashboardStatsView.as_view(),
+        name='dashboard-stats'
+    ),
     path(
         'connection-test/',
         ConnectionTestView.as_view(),

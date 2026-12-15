@@ -1,5 +1,6 @@
+
 from django.contrib import admin
-from .models import EnergyListing, PurchaseRequest, Trade
+from .models import EnergyListing, PurchaseRequest, Trade, Payment
 
 
 @admin.register(EnergyListing)
@@ -42,3 +43,24 @@ class TradeAdmin(admin.ModelAdmin):
         'created_at',
     )
     list_filter = ('status',)
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = (
+        'id',
+        'trade',
+        'payer',
+        'recipient',
+        'amount',
+        'payment_method',
+        'status',
+        'transaction_reference',
+        'created_at',
+    )
+    list_filter = ('status', 'payment_method')
+    search_fields = (
+        'transaction_reference',
+        'payer__username',
+        'recipient__username',
+    )
