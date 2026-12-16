@@ -467,6 +467,29 @@ tbody tr:last-child td {
   background: #195f36;
 }
 
+.login-card .auth-switch-button {
+  margin-top: 12px;
+  padding: 0;
+  background: transparent;
+  color: #267c49;
+  font-size: 12px;
+}
+
+.login-card .auth-switch-button:hover {
+  background: transparent;
+  color: #195f36;
+  text-decoration: underline;
+}
+
+.login-card select {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #dce4de;
+  border-radius: 6px;
+  background: white;
+  color: #26352e;
+}
+
 /* =================================
    MARKETPLACE CARDS
 ================================= */

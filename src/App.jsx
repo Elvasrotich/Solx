@@ -8,6 +8,12 @@ function App() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loginStatus, setLoginStatus] = useState('')
+  const [isRegistering, setIsRegistering] = useState(false)
+  const [registrationUsername, setRegistrationUsername] = useState('')
+  const [registrationEmail, setRegistrationEmail] = useState('')
+  const [registrationPassword, setRegistrationPassword] = useState('')
+  const [registrationRole, setRegistrationRole] = useState('CONSUMER')
+  const [registrationStatus, setRegistrationStatus] = useState('')
 
   const [isLoggedIn, setIsLoggedIn] = useState(
     Boolean(localStorage.getItem('access_token'))
@@ -173,6 +179,37 @@ function App() {
     } catch (error) {
       console.error('Login error:', error)
       setLoginStatus('Login failed. Check your username and password.')
+    }
+  }
+
+  async function handleRegister(event) {
+    event.preventDefault()
+
+    try {
+      await api.post('users/register/', {
+        username: registrationUsername,
+        email: registrationEmail,
+        password: registrationPassword,
+        role: registrationRole
+      })
+
+      setUsername(registrationUsername)
+      setPassword('')
+      setRegistrationUsername('')
+      setRegistrationEmail('')
+      setRegistrationPassword('')
+      setRegistrationStatus('Account created. Sign in to continue.')
+      setLoginStatus('')
+      setIsRegistering(false)
+    } catch (error) {
+      const details = error.response?.data
+      const message = details
+        ? Object.entries(details)
+          .map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join(' ') : messages}`)
+          .join(' ')
+        : 'Could not create your account. Please try again.'
+
+      setRegistrationStatus(message)
     }
   }
 
@@ -820,29 +857,107 @@ function App() {
         <div className="login-card">
           <h1>SOLX</h1>
           <p>Peer-to-Peer Solar Energy Trading</p>
-          <h2>Sign in to your account</h2>
+          {isRegistering ? (
+            <>
+              <h2>Create your account</h2>
+              <form onSubmit={handleRegister}>
+                <label htmlFor="registration-username">Username</label>
+                <input
+                  id="registration-username"
+                  type="text"
+                  autoComplete="username"
+                  value={registrationUsername}
+                  onChange={event => setRegistrationUsername(event.target.value)}
+                  required
+                />
 
-          <form onSubmit={handleLogin}>
-            <label>Username</label>
-            <input
-              type="text"
-              value={username}
-              onChange={event => setUsername(event.target.value)}
-              required
-            />
+                <label htmlFor="registration-email">Email</label>
+                <input
+                  id="registration-email"
+                  type="email"
+                  autoComplete="email"
+                  value={registrationEmail}
+                  onChange={event => setRegistrationEmail(event.target.value)}
+                  required
+                />
 
-            <label>Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={event => setPassword(event.target.value)}
-              required
-            />
+                <label htmlFor="registration-password">Password</label>
+                <input
+                  id="registration-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength="8"
+                  value={registrationPassword}
+                  onChange={event => setRegistrationPassword(event.target.value)}
+                  required
+                />
 
-            <button type="submit">Login</button>
-          </form>
+                <label htmlFor="registration-role">Account type</label>
+                <select
+                  id="registration-role"
+                  value={registrationRole}
+                  onChange={event => setRegistrationRole(event.target.value)}
+                >
+                  <option value="CONSUMER">Consumer</option>
+                  <option value="PROSUMER">Prosumer</option>
+                </select>
 
-          <p>{loginStatus}</p>
+                <button type="submit">Create account</button>
+              </form>
+              {registrationStatus && <p role="status">{registrationStatus}</p>}
+              <button
+                className="auth-switch-button"
+                type="button"
+                onClick={() => {
+                  setIsRegistering(false)
+                  setRegistrationStatus('')
+                }}
+              >
+                Already have an account? Sign in
+              </button>
+            </>
+          ) : (
+            <>
+              <h2>Sign in to your account</h2>
+              <form onSubmit={handleLogin}>
+                <label htmlFor="login-username">Username</label>
+                <input
+                  id="login-username"
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={event => setUsername(event.target.value)}
+                  required
+                />
+
+                <label htmlFor="login-password">Password</label>
+                <input
+                  id="login-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  required
+                />
+
+                <button type="submit">Login</button>
+              </form>
+
+              {registrationStatus && <p role="status">{registrationStatus}</p>}
+              {loginStatus && <p role="status">{loginStatus}</p>}
+              <button
+                className="auth-switch-button"
+                type="button"
+                onClick={() => {
+                  setIsRegistering(true)
+                  setRegistrationStatus('')
+                  setLoginStatus('')
+                }}
+              >
+                New to SOLX? Create an account
+              </button>
+            </>
+          )}
           <p className="connection-status">{connectionStatus}</p>
         </div>
       </div>

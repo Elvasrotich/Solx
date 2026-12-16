@@ -161,12 +161,14 @@ The general architecture is:
 
 ### 7.1 User Authentication
 
-The system supports authenticated users and distinguishes between two primary roles:
+The registration form creates accounts for either of two roles:
 
 - PROSUMER
 - CONSUMER
 
-Authentication is handled through the backend API using JWT-based authentication.
+The form collects a username, email address, password, and role, then submits the account to the public registration endpoint. After successful registration, the user returns to sign-in. Passwords are hashed by Django's user manager; the registration serializer currently requires at least eight characters and validates the username and role.
+
+Login and token refresh use the backend's JWT endpoints. The frontend stores access and refresh tokens in browser local storage, attaches the access token to API requests, and clears both tokens on logout.
 
 Authenticated requests use access tokens to access protected resources.
 
@@ -506,6 +508,13 @@ The main implemented endpoint groups include:
 
 Authentication and user-related endpoints are provided through the users application.
 
+| Endpoint | Purpose | Authentication |
+|---|---|---|
+| `/api/users/register/` | Create a Consumer or Prosumer account | Public |
+| `/api/users/login/` | Obtain access and refresh tokens | Public |
+| `/api/users/token/refresh/` | Obtain a new access token | Refresh token required |
+| `/api/users/profile/` | Retrieve the current user's profile and role | JWT required |
+
 Protected endpoints require appropriate authentication.
 
 The payment details endpoint requires an authenticated user who is either the payer or the recipient of the requested payment.
@@ -546,7 +555,15 @@ Testing is used to verify the correctness of the backend and frontend.
 
 ### Backend Tests
 
-Run the energy application tests from the `backend/` directory:
+Run the registration tests from the `backend/` directory:
+
+```bash
+python manage.py test users
+```
+
+These tests verify that both roles can register and that the API response does not expose a password.
+
+Run the energy application tests separately:
 
 ```bash
 python manage.py test energy
@@ -581,7 +598,7 @@ The latest reviewed changes passed the following checks:
 
 | Check | Result |
 |---|---|
-| Backend tests | 4 tests passed |
+| Backend tests | 2 registration tests and 4 energy tests passed |
 | Django system check | No issues |
 | Migration check | No changes detected |
 | Frontend lint | 0 warnings and 0 errors |
@@ -599,8 +616,9 @@ The current implementation provides the foundation of a peer-to-peer surplus sol
 
 - React-based frontend.
 - Django REST Framework backend.
-- User authentication.
-- Prosumer and consumer roles.
+- User registration for Consumer and Prosumer roles.
+- JWT login and token refresh endpoints.
+- Role-aware platform navigation.
 - Energy listing management.
 - Purchase request management.
 - Energy matching functionality.
