@@ -111,15 +111,22 @@ class TradeSerializer(serializers.ModelSerializer):
     )
 
     payment_status = serializers.SerializerMethodField()
+    payment_id = serializers.SerializerMethodField()
     payment_method = serializers.SerializerMethodField()
     transaction_reference = serializers.SerializerMethodField()
 
     def get_latest_payment(self, obj):
+        if hasattr(obj, 'ordered_payments'):
+            return obj.ordered_payments[0] if obj.ordered_payments else None
         return obj.payments.order_by('-created_at').first()
 
     def get_payment_status(self, obj):
         payment = self.get_latest_payment(obj)
         return payment.status if payment else None
+
+    def get_payment_id(self, obj):
+        payment = self.get_latest_payment(obj)
+        return payment.id if payment else None
 
     def get_payment_method(self, obj):
         payment = self.get_latest_payment(obj)
@@ -140,6 +147,7 @@ class TradeSerializer(serializers.ModelSerializer):
             'total_amount',
             'status',
             'payment_status',
+            'payment_id',
             'payment_method',
             'transaction_reference',
             'created_at',
@@ -177,5 +185,4 @@ class PaymentSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-
         read_only_fields = fields

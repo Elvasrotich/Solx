@@ -2,14 +2,15 @@
 from django.urls import path
 
 from .views import (
-   EnergyListingListCreateView,
+    EnergyListingListCreateView,
     PurchaseRequestListCreateView,
     MatchPurchaseRequestView,
     TradeListView,
     PaymentInitiateView,
+    PaymentDetailsView,
     SimulatedPaymentConfirmView,
     ConnectionTestView,
-    DashboardStatsView,  
+    DashboardStatsView,
 )
 
 urlpatterns = [
@@ -39,11 +40,15 @@ urlpatterns = [
         name='payment-initiate'
     ),
     path(
-    'payments/<int:payment_id>/confirm/',
-    SimulatedPaymentConfirmView.as_view(),
-    name='simulated-payment-confirm'
-),
-
+        'payments/<int:payment_id>/details/',
+        PaymentDetailsView.as_view(),
+        name='payment-details'
+    ),
+    path(
+        'payments/<int:payment_id>/confirm/',
+        SimulatedPaymentConfirmView.as_view(),
+        name='simulated-payment-confirm'
+    ),
     path(
         'dashboard-stats/',
         DashboardStatsView.as_view(),

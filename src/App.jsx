@@ -23,6 +23,10 @@ function App() {
   const [paymentMessage, setPaymentMessage] = useState('')
   const [processingPayment, setProcessingPayment] = useState(false)
 
+  const [selectedPayment, setSelectedPayment] = useState(null)
+  const [paymentDetailsLoading, setPaymentDetailsLoading] = useState(false)
+  const [paymentDetailsError, setPaymentDetailsError] = useState('')
+
   const [energy, setEnergy] = useState('')
   const [price, setPrice] = useState('')
   const [expiry, setExpiry] = useState('')
@@ -96,6 +100,7 @@ function App() {
       price: Number(item.price_per_kwh),
       total: Number(item.total_amount),
       status: item.status,
+      paymentId: item.payment_id,
       paymentStatus: item.payment_status,
       paymentMethod: item.payment_method,
       transactionReference: item.transaction_reference
@@ -178,11 +183,16 @@ function App() {
     setIsLoggedIn(false)
     setUserRole('')
     setUsername('')
+    setPassword('')
     setListings([])
     setRequests([])
     setTrades([])
     setDashboardStats(null)
     setPaymentMessage('')
+    setSelectedPayment(null)
+    setPaymentDetailsError('')
+    setPaymentDetailsLoading(false)
+    setDataError('')
     setActivePage('overview')
     setLoginStatus('You have logged out.')
   }
@@ -313,9 +323,34 @@ function App() {
     }
   }
 
+  async function viewPaymentDetails(paymentId) {
+    try {
+      setPaymentDetailsLoading(true)
+      setPaymentDetailsError('')
+      setSelectedPayment(null)
+
+      const response = await api.get(
+        `energy/payments/${paymentId}/details/`
+      )
+
+      setSelectedPayment(response.data)
+    } catch (error) {
+      console.error('Payment details error:', error)
+
+      setPaymentDetailsError(
+        error.response?.data?.error ||
+        'Could not load payment details.'
+      )
+    } finally {
+      setPaymentDetailsLoading(false)
+    }
+  }
+
   function navigate(page) {
     setActivePage(page)
     setPaymentMessage('')
+    setSelectedPayment(null)
+    setPaymentDetailsError('')
   }
 
   function renderPage() {
@@ -325,15 +360,9 @@ function App() {
           <>
             <div className="page-heading">
               <div>
-                <p className="subtitle">
-                  PEER-TO-PEER ENERGY TRADING
-                </p>
-
+                <p className="subtitle">PEER-TO-PEER ENERGY TRADING</p>
                 <h2>Dashboard Overview</h2>
-
-                <p>
-                  Welcome to your SOLX energy management dashboard.
-                </p>
+                <p>Welcome to your SOLX energy management dashboard.</p>
               </div>
             </div>
 
@@ -343,31 +372,21 @@ function App() {
                   <p>Total Listings</p>
                   <h3>{dashboardStats.total_listings}</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Total Energy Listed</p>
-                  <h3>
-                    {Number(dashboardStats.total_energy_listed).toFixed(2)} kWh
-                  </h3>
+                  <h3>{Number(dashboardStats.total_energy_listed).toFixed(2)} kWh</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Available Energy</p>
-                  <h3>
-                    {Number(dashboardStats.available_energy).toFixed(2)} kWh
-                  </h3>
+                  <h3>{Number(dashboardStats.available_energy).toFixed(2)} kWh</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Completed Sales</p>
                   <h3>{dashboardStats.total_sales}</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Total Sales Value</p>
-                  <h3>
-                    KSh {Number(dashboardStats.total_sales_value).toFixed(2)}
-                  </h3>
+                  <h3>KSh {Number(dashboardStats.total_sales_value).toFixed(2)}</h3>
                 </div>
               </div>
             )}
@@ -378,29 +397,21 @@ function App() {
                   <p>Total Requests</p>
                   <h3>{dashboardStats.total_requests}</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Pending Requests</p>
                   <h3>{dashboardStats.pending_requests}</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Completed Purchases</p>
                   <h3>{dashboardStats.total_purchases}</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Energy Purchased</p>
-                  <h3>
-                    {Number(dashboardStats.total_energy_purchased).toFixed(2)} kWh
-                  </h3>
+                  <h3>{Number(dashboardStats.total_energy_purchased).toFixed(2)} kWh</h3>
                 </div>
-
                 <div className="stat-card">
                   <p>Total Purchase Value</p>
-                  <h3>
-                    KSh {Number(dashboardStats.total_purchase_value).toFixed(2)}
-                  </h3>
+                  <h3>KSh {Number(dashboardStats.total_purchase_value).toFixed(2)}</h3>
                 </div>
               </div>
             )}
@@ -428,19 +439,14 @@ function App() {
                         <th>Payment</th>
                       </tr>
                     </thead>
-
                     <tbody>
                       {trades.slice(0, 5).map(trade => (
                         <tr key={trade.id}>
                           <td>#{trade.id}</td>
                           <td>{trade.energy} kWh</td>
                           <td>KSh {trade.total.toFixed(2)}</td>
-                          <td>
-                            {trade.status.replaceAll('_', ' ')}
-                          </td>
-                          <td>
-                            {trade.paymentStatus || 'Not initiated'}
-                          </td>
+                          <td>{trade.status.replaceAll('_', ' ')}</td>
+                          <td>{trade.paymentStatus || 'Not initiated'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -467,10 +473,7 @@ function App() {
             <div className="content-card">
               <div className="section-heading">
                 <h3>Available Energy</h3>
-
-                <button onClick={() => navigate('sell')}>
-                  Create Listing
-                </button>
+                <button onClick={() => navigate('sell')}>Create Listing</button>
               </div>
 
               <div className="table-wrapper">
@@ -483,25 +486,20 @@ function App() {
                       <th>Expiry</th>
                     </tr>
                   </thead>
-
                   <tbody>
                     {listings.filter(item => item.energy > 0).map(item => (
                       <tr key={item.id}>
                         <td>{item.seller}</td>
                         <td>{item.energy} kWh</td>
                         <td>KSh {item.price.toFixed(2)}</td>
-                        <td>
-                          {new Date(item.expiry).toLocaleString()}
-                        </td>
+                        <td>{new Date(item.expiry).toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              {listings.length === 0 && (
-                <p>No listings available.</p>
-              )}
+              {listings.length === 0 && <p>No listings available.</p>}
             </div>
           </>
         )
@@ -511,17 +509,13 @@ function App() {
           <>
             <div className="page-heading">
               <h2>Sell Surplus Energy</h2>
-              <p>
-                Publish your available solar energy for other users.
-              </p>
+              <p>Publish your available solar energy for other users.</p>
             </div>
 
             <div className="content-card form-card">
               <h3>Create Energy Listing</h3>
-
               <form onSubmit={addListing}>
                 <label>Energy Quantity (kWh)</label>
-
                 <input
                   type="number"
                   min="0.1"
@@ -532,7 +526,6 @@ function App() {
                 />
 
                 <label>Reserve Price (KSh per kWh)</label>
-
                 <input
                   type="number"
                   min="0.01"
@@ -543,7 +536,6 @@ function App() {
                 />
 
                 <label>Listing Expiry</label>
-
                 <input
                   type="datetime-local"
                   value={expiry}
@@ -551,9 +543,7 @@ function App() {
                   required
                 />
 
-                <button type="submit">
-                  Publish Listing
-                </button>
+                <button type="submit">Publish Listing</button>
               </form>
             </div>
           </>
@@ -564,9 +554,7 @@ function App() {
           <>
             <div className="page-heading">
               <h2>Marketplace</h2>
-              <p>
-                Explore surplus energy available from prosumers.
-              </p>
+              <p>Explore surplus energy available from prosumers.</p>
             </div>
 
             <div className="listing-grid">
@@ -575,14 +563,8 @@ function App() {
                   <h3>{item.seller}</h3>
                   <p>Available Energy</p>
                   <h2>{item.energy} kWh</h2>
-
-                  <p>
-                    Price: KSh {item.price.toFixed(2)}/kWh
-                  </p>
-
-                  <button onClick={() => navigate('buy')}>
-                    Request Energy
-                  </button>
+                  <p>Price: KSh {item.price.toFixed(2)}/kWh</p>
+                  <button onClick={() => navigate('buy')}>Request Energy</button>
                 </div>
               ))}
             </div>
@@ -605,10 +587,8 @@ function App() {
 
             <div className="content-card form-card">
               <h3>Purchase Request</h3>
-
               <form onSubmit={addRequest}>
                 <label>Energy Required (kWh)</label>
-
                 <input
                   type="number"
                   min="0.1"
@@ -619,7 +599,6 @@ function App() {
                 />
 
                 <label>Maximum Price (KSh per kWh)</label>
-
                 <input
                   type="number"
                   min="0.01"
@@ -629,9 +608,7 @@ function App() {
                   required
                 />
 
-                <button type="submit">
-                  Submit Request
-                </button>
+                <button type="submit">Submit Request</button>
               </form>
             </div>
           </>
@@ -642,9 +619,7 @@ function App() {
           <>
             <div className="page-heading">
               <h2>Purchase Requests</h2>
-              <p>
-                Review and manage submitted energy requests.
-              </p>
+              <p>Review and manage submitted energy requests.</p>
             </div>
 
             <div className="content-card">
@@ -659,17 +634,13 @@ function App() {
                       <th>Action</th>
                     </tr>
                   </thead>
-
                   <tbody>
                     {requests.map(request => (
                       <tr key={request.id}>
                         <td>{request.buyer}</td>
                         <td>{request.energy} kWh</td>
                         <td>KSh {request.maxPrice.toFixed(2)}</td>
-                        <td>
-                          {request.status.replaceAll('_', ' ')}
-                        </td>
-
+                        <td>{request.status.replaceAll('_', ' ')}</td>
                         <td>
                           {request.status !== 'FULFILLED' &&
                            request.status !== 'CANCELLED' && (
@@ -684,9 +655,7 @@ function App() {
                 </table>
               </div>
 
-              {requests.length === 0 && (
-                <p>No purchase requests found.</p>
-              )}
+              {requests.length === 0 && <p>No purchase requests found.</p>}
             </div>
           </>
         )
@@ -696,9 +665,7 @@ function App() {
           <>
             <div className="page-heading">
               <h2>Trade History</h2>
-              <p>
-                View your energy trading transactions and payment details.
-              </p>
+              <p>View your energy trading transactions and payment details.</p>
             </div>
 
             <div className="content-card">
@@ -719,7 +686,6 @@ function App() {
                       <th>Action</th>
                     </tr>
                   </thead>
-
                   <tbody>
                     {trades.map(trade => (
                       <tr key={trade.id}>
@@ -729,25 +695,14 @@ function App() {
                         <td>{trade.energy} kWh</td>
                         <td>KSh {trade.price.toFixed(2)}</td>
                         <td>KSh {trade.total.toFixed(2)}</td>
-
-                        <td>
-                          {trade.status.replaceAll('_', ' ')}
-                        </td>
-
+                        <td>{trade.status.replaceAll('_', ' ')}</td>
                         <td>
                           {trade.paymentStatus
                             ? trade.paymentStatus.replaceAll('_', ' ')
                             : 'Not initiated'}
                         </td>
-
-                        <td>
-                          {trade.paymentMethod || 'Not available'}
-                        </td>
-
-                        <td>
-                          {trade.transactionReference || 'Not available'}
-                        </td>
-
+                        <td>{trade.paymentMethod || 'Not available'}</td>
+                        <td>{trade.transactionReference || 'Not available'}</td>
                         <td>
                           {userRole === 'CONSUMER' &&
                             ['MATCHED', 'AWAITING_PAYMENT'].includes(trade.status) &&
@@ -756,11 +711,18 @@ function App() {
                                 onClick={() => initiatePayment(trade)}
                                 disabled={processingPayment}
                               >
-                                {processingPayment
-                                  ? 'Processing...'
-                                  : 'Pay Now'}
+                                {processingPayment ? 'Processing...' : 'Pay Now'}
                               </button>
                             )}
+
+                          {trade.paymentId && (
+                            <button
+                              onClick={() => viewPaymentDetails(trade.paymentId)}
+                              disabled={paymentDetailsLoading}
+                            >
+                              View Details
+                            </button>
+                          )}
 
                           {trade.status === 'PAID' && (
                             <span>Payment completed</span>
@@ -773,14 +735,44 @@ function App() {
               </div>
 
               {paymentMessage && (
-                <p className="payment-status">
-                  {paymentMessage}
-                </p>
+                <p className="payment-status">{paymentMessage}</p>
               )}
 
-              {trades.length === 0 && (
-                <p>No trades found.</p>
+              {paymentDetailsLoading && (
+                <p>Loading payment details...</p>
               )}
+
+              {paymentDetailsError && (
+                <p className="error-message">{paymentDetailsError}</p>
+              )}
+
+              {selectedPayment && (
+                <div className="content-card">
+                  <h3>Payment Details</h3>
+                  <p><strong>Payment ID:</strong> #{selectedPayment.id}</p>
+                  <p><strong>Trade ID:</strong> #{selectedPayment.trade_id}</p>
+                  <p><strong>Payer:</strong> {selectedPayment.payer_username}</p>
+                  <p><strong>Recipient:</strong> {selectedPayment.recipient_username}</p>
+                  <p>
+                    <strong>Amount:</strong> KSh {Number(selectedPayment.amount).toFixed(2)}
+                  </p>
+                  <p><strong>Payment Method:</strong> {selectedPayment.payment_method}</p>
+                  <p><strong>Payment Status:</strong> {selectedPayment.status}</p>
+                  <p>
+                    <strong>Transaction Reference:</strong>{' '}
+                    {selectedPayment.transaction_reference || 'Not available'}
+                  </p>
+                  <p>
+                    <strong>Created:</strong>{' '}
+                    {new Date(selectedPayment.created_at).toLocaleString()}
+                  </p>
+                  <button onClick={() => setSelectedPayment(null)}>
+                    Close Details
+                  </button>
+                </div>
+              )}
+
+              {trades.length === 0 && <p>No trades found.</p>}
             </div>
           </>
         )
@@ -790,9 +782,7 @@ function App() {
           <>
             <div className="page-heading">
               <h2>MMR Pricing</h2>
-              <p>
-                Market Matching Rate calculation and tariff information.
-              </p>
+              <p>Market Matching Rate calculation and tariff information.</p>
             </div>
 
             <div className="statistics">
@@ -800,12 +790,10 @@ function App() {
                 <p>Retail Tariff</p>
                 <h3>KSh {retailTariff}</h3>
               </div>
-
               <div className="stat-card">
                 <p>Export Credit Rate</p>
                 <h3>KSh {exportCreditRate}</h3>
               </div>
-
               <div className="stat-card">
                 <p>Market Matching Rate</p>
                 <h3>KSh {mmr.toFixed(2)}</h3>
@@ -814,18 +802,9 @@ function App() {
 
             <div className="content-card">
               <h3>MMR Formula</h3>
-
-              <p>
-                MMR = (Retail Tariff + Export Credit Rate) / 2
-              </p>
-
-              <p>
-                MMR = ({retailTariff} + {exportCreditRate}) / 2
-              </p>
-
-              <h3>
-                Current MMR: KSh {mmr.toFixed(2)}/kWh
-              </h3>
+              <p>MMR = (Retail Tariff + Export Credit Rate) / 2</p>
+              <p>MMR = ({retailTariff} + {exportCreditRate}) / 2</p>
+              <h3>Current MMR: KSh {mmr.toFixed(2)}/kWh</h3>
             </div>
           </>
         )
@@ -841,12 +820,10 @@ function App() {
         <div className="login-card">
           <h1>SOLX</h1>
           <p>Peer-to-Peer Solar Energy Trading</p>
-
           <h2>Sign in to your account</h2>
 
           <form onSubmit={handleLogin}>
             <label>Username</label>
-
             <input
               type="text"
               value={username}
@@ -855,7 +832,6 @@ function App() {
             />
 
             <label>Password</label>
-
             <input
               type="password"
               value={password}
@@ -863,15 +839,11 @@ function App() {
               required
             />
 
-            <button type="submit">
-              Login
-            </button>
+            <button type="submit">Login</button>
           </form>
 
           <p>{loginStatus}</p>
-          <p className="connection-status">
-            {connectionStatus}
-          </p>
+          <p className="connection-status">{connectionStatus}</p>
         </div>
       </div>
     )
@@ -897,14 +869,9 @@ function App() {
 
           {userRole === 'PROSUMER' && (
             <>
-              <button
-                className="menu-parent"
-                onClick={() => toggleMenu('energy')}
-              >
+              <button className="menu-parent" onClick={() => toggleMenu('energy')}>
                 Energy Management
-                <span>
-                  {expandedMenus.energy ? '−' : '+'}
-                </span>
+                <span>{expandedMenus.energy ? '−' : '+'}</span>
               </button>
 
               {expandedMenus.energy && (
@@ -915,7 +882,6 @@ function App() {
                   >
                     My Listings
                   </button>
-
                   <button
                     className={activePage === 'sell' ? 'active' : ''}
                     onClick={() => navigate('sell')}
@@ -929,14 +895,9 @@ function App() {
 
           {userRole === 'CONSUMER' && (
             <>
-              <button
-                className="menu-parent"
-                onClick={() => toggleMenu('marketplace')}
-              >
+              <button className="menu-parent" onClick={() => toggleMenu('marketplace')}>
                 Marketplace
-                <span>
-                  {expandedMenus.marketplace ? '−' : '+'}
-                </span>
+                <span>{expandedMenus.marketplace ? '−' : '+'}</span>
               </button>
 
               {expandedMenus.marketplace && (
@@ -947,14 +908,12 @@ function App() {
                   >
                     Browse Energy
                   </button>
-
                   <button
                     className={activePage === 'buy' ? 'active' : ''}
                     onClick={() => navigate('buy')}
                   >
                     Buy Energy
                   </button>
-
                   <button
                     className={activePage === 'requests' ? 'active' : ''}
                     onClick={() => navigate('requests')}
@@ -1000,17 +959,13 @@ function App() {
 
           <div className="topbar-account">
             <span>{username || 'SOLX User'}</span>
-            <button onClick={handleLogout}>
-              Logout
-            </button>
+            <button onClick={handleLogout}>Logout</button>
           </div>
         </header>
 
         <main className="main-content">
           {dataError && (
-            <div className="error-message">
-              {dataError}
-            </div>
+            <div className="error-message">{dataError}</div>
           )}
 
           {renderPage()}
@@ -1021,4 +976,3 @@ function App() {
 }
 
 export default App
-

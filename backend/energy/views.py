@@ -4,7 +4,7 @@ import uuid
 from django.conf import settings
 from django.utils import timezone
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Prefetch, Sum
 
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied
@@ -110,16 +110,27 @@ class TradeListView(generics.ListAPIView):
         user = self.request.user
 
         if user.role == 'PROSUMER':
-            return Trade.objects.filter(
+            queryset = Trade.objects.filter(
                 listing__prosumer=user
-            ).order_by('-created_at')
+            )
 
         elif user.role == 'CONSUMER':
-            return Trade.objects.filter(
+            queryset = Trade.objects.filter(
                 purchase_request__consumer=user
-            ).order_by('-created_at')
+            )
 
-        return Trade.objects.none()
+        else:
+            return Trade.objects.none()
+
+        return queryset.select_related(
+            'listing__prosumer', 'purchase_request__consumer'
+        ).prefetch_related(
+            Prefetch(
+                'payments',
+                queryset=Payment.objects.order_by('-created_at'),
+                to_attr='ordered_payments',
+            )
+        ).order_by('-created_at')
 
 
 class PaymentInitiateView(APIView):
@@ -196,7 +207,27 @@ class PaymentInitiateView(APIView):
             status=status.HTTP_201_CREATED
         )
 
+class PaymentDetailsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
 
+    def get(self, request, payment_id):
+        payment = Payment.objects.filter(
+            id=payment_id
+        ).first()
+
+        if payment is None:
+            return Response(
+                {"error": "Payment not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if request.user.id not in (payment.payer_id, payment.recipient_id):
+            raise PermissionDenied('You cannot view this payment.')
+
+        return Response(
+            PaymentSerializer(payment).data,
+            status=status.HTTP_200_OK
+        )
 class SimulatedPaymentConfirmView(APIView):
     permission_classes = [permissions.IsAdminUser]
 
